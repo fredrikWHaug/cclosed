@@ -1,3 +1,5 @@
+#include <math.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/bluetooth/bluetooth.h>
@@ -9,12 +11,30 @@
 #include <hal/nrf_dppi.h>
 #include <hal/nrf_gpio.h>
 
-#define N_CH 6         
+#define N_CH 6
 #define CH_RATE_HZ 12000u
 #define RATE_HZ (N_CH * CH_RATE_HZ)
-#define PKT_SAMPLES 120                 
-BUILD_ASSERT(PKT_SAMPLES % N_CH == 0, "every packet must start on ch0");
 #define DPPI_CH 7u
+
+/* Spike windows: detect on a 300 Hz high-passed signal, send only a short window around each trough */
+#define HP_HZ 300.0f
+#define THRESH_SIGMA 4.0f
+#define SIGMA_PER_MEAN 1.3263f              /* sigma / mean|y| for Gaussian y clipped at 3x the estimate */
+#define NOISE_ALPHA (1.0f / 4096.0f)        /* running mean of |y|, ~0.34 s at 12 kS/s */
+#define SETTLE (CH_RATE_HZ / 2u)            /* no detections for 0.5 s while the noise estimate warms up */
+#define PRE  (CH_RATE_HZ * 2u / 3000u)      /* 0.67 ms before the trough */
+#define POST (CH_RATE_HZ * 4u / 3000u)      /* 1.33 ms from the trough on */
+#define WIN  (PRE + POST)
+#define REFRACT (3u * CH_RATE_HZ / 1000u)   /* 3 ms dead time after a spike */
+#define MAX_TRACK (2u * CH_RATE_HZ / 1000u) /* give up following a trough after 2 ms */
+#define RING 64
+BUILD_ASSERT(WIN + MAX_TRACK < RING, "ring must hold the window plus the trough search");
+
+/* Event, same layout as the window firmware so its Mac scripts read it:
+ * seq u16 | ch u8 | n u8 | pre u8 | trough_index u32 | n x 12-bit samples packed two per 3 bytes (16 codes = 3.12 uV per step) */
+#define EV_BYTES (9 + (3 * WIN + 1) / 2)
+#define EV_PER_NOTIFY (244 / EV_BYTES)
+#define EV_QUEUE 64
 #define BURST_STEP_NS 2000u             
 BUILD_ASSERT(N_CH <= 6, "one TIMER00 compare channel per frame in the burst");
 
@@ -194,59 +214,80 @@ static void acq_stop(void)
 	nrf_spim_enable(NRF_SPIM00);
 }
 
-static uint32_t rewinds;
-static uint16_t carry[8192];             
-static uint32_t carry_len, carry_idx;
+/* ---- per-channel spike detector ---- */
+struct chan {
+	float x1, y1;               /* high-pass state */
+	float noise;                /* running mean of |y| */
+	float ring[RING];           /* recent high-passed samples */
+	uint32_t n;                 /* this channel's sample counter */
+	uint32_t dead_until;        /* no new detection before this sample */
+	bool tracking;              /* following a trough below threshold */
+	uint32_t start, trough;
+	float trough_val;
+};
+static struct chan chans[N_CH];
+static uint8_t evq[EV_QUEUE][EV_BYTES];
+static uint32_t evq_w, evq_r;
+static uint16_t ev_seq;
+static uint32_t detected, dropped;
 
-static bool rewind_wait_end(void)
+static int16_t to12(float y)                /* 0.195 uV codes -> 12-bit two's complement, 16 codes per step */
 {
-	uint32_t spins = 0;
-	nrf_spim_event_clear(NRF_SPIM00, NRF_SPIM_EVENT_END);
-	while (!nrf_spim_event_check(NRF_SPIM00, NRF_SPIM_EVENT_END)) {
-		if (++spins > 20000000u) {
-			return false;         
-		}
-	}
-	return true;
+	int32_t v = (int32_t)(y >= 0 ? y / 16.0f + 0.5f : y / 16.0f - 0.5f);
+	return (int16_t)CLAMP(v, -2048, 2047);
 }
 
-static bool acq_rewind(uint32_t from)
+static void emit(uint8_t ch, struct chan *c)
 {
-	if (!rewind_wait_end()) {
-		return false;
+	detected++;
+	if (evq_w - evq_r >= EV_QUEUE) {
+		dropped++;                          /* radio is behind; drop rather than stall acquisition */
+		return;
 	}
-	nrf_timer_task_trigger(NRF_TIMER00, NRF_TIMER_TASK_STOP);
-
-	uint32_t tail_end = acq_pos();
-
-	if (tail_end - from > 8192u) {
-		return false;
+	uint8_t *e = evq[evq_w % EV_QUEUE];
+	e[0] = (uint8_t)ev_seq; e[1] = (uint8_t)(ev_seq >> 8); ev_seq++;
+	e[2] = ch; e[3] = WIN; e[4] = PRE;
+	e[5] = (uint8_t)c->trough; e[6] = (uint8_t)(c->trough >> 8);
+	e[7] = (uint8_t)(c->trough >> 16); e[8] = (uint8_t)(c->trough >> 24);
+	uint8_t *b = e + 9;
+	for (uint32_t k = 0; k < WIN; k += 2) {
+		uint16_t a = (uint16_t)to12(c->ring[(c->trough - PRE + k) % RING]) & 0xFFF;
+		uint16_t v = k + 1 < WIN ? (uint16_t)to12(c->ring[(c->trough - PRE + k + 1) % RING]) & 0xFFF : 0;
+		*b++ = (uint8_t)a;
+		*b++ = (uint8_t)((a >> 8) | (v << 4));
+		*b++ = (uint8_t)(v >> 4);
 	}
+	evq_w++;
+}
 
-	carry_len = 0;
-	carry_idx = 0;
-	for (uint32_t i = from; i < tail_end; i++) {
-		carry[carry_len++] = rx_region[i];
-	}
+static void process(uint8_t ch, int16_t x)
+{
+	static const float RC = 1.0f / (2.0f * 3.14159265f * HP_HZ);
+	static const float DT = 1.0f / CH_RATE_HZ;
+	struct chan *c = &chans[ch];
+	float y = (RC / (RC + DT)) * (c->y1 + x - c->x1);   /* first-order high-pass */
+	c->x1 = x; c->y1 = y;
+	c->ring[c->n % RING] = y;
 
-	nrf_spim_disable(NRF_SPIM00);
-	nrf_spim_tx_buffer_set(NRF_SPIM00, tx_region + 2 * (tail_end % N_CH), 2);
-	nrf_spim_rx_buffer_set(NRF_SPIM00, (uint8_t *)rx_region, 2);
-	nrf_spim_tx_list_enable(NRF_SPIM00);
-	nrf_spim_rx_list_enable(NRF_SPIM00);
-	nrf_spim_event_clear(NRF_SPIM00, NRF_SPIM_EVENT_END);
-	nrf_spim_enable(NRF_SPIM00);
-	nrf_timer_task_trigger(NRF_TIMER00, NRF_TIMER_TASK_START);
-
-	if (!rewind_wait_end()) {
-		return false;
+	if (c->tracking) {
+		if (c->n - c->start < MAX_TRACK && y < c->trough_val) {   /* follow the trough for at most 2 ms */
+			c->trough_val = y; c->trough = c->n;
+		}
+		if (c->n == c->trough + POST - 1) {                       /* last sample of the window has arrived */
+			emit(ch, c);
+			c->tracking = false;
+			c->dead_until = c->trough + REFRACT;
+		}
+	} else if (c->n >= c->dead_until) {
+		float a = fabsf(y);
+		c->noise += (MIN(a, 3.0f * c->noise + 1.0f) - c->noise) * NOISE_ALPHA;
+		if (c->n >= SETTLE && y < -THRESH_SIGMA * SIGMA_PER_MEAN * c->noise) {
+			c->tracking = true;
+			c->start = c->trough = c->n;
+			c->trough_val = y;
+		}
 	}
-	uint32_t pos = acq_pos();
-	if (pos >= 1 && pos <= 64) {
-		rewinds++;
-		return true;
-	}
-	return false;
+	c->n++;
 }
 
 int main(void)
@@ -273,80 +314,72 @@ int main(void)
 		printk("BLE init failed\n");
 		return 0;
 	}
-	printk("advertising as '%s' - run stream_plot.py\n", CONFIG_BT_DEVICE_NAME);
-
-	static uint8_t pkt[2 + 2 * PKT_SAMPLES];
-	uint16_t seq = 0;
+	printk("advertising as '%s' - spike windows, %u ch x %u S/s, %u+%u samples, %u sigma, %u B per event\n",
+	       CONFIG_BT_DEVICE_NAME, N_CH, CH_RATE_HZ, PRE, POST, (unsigned)THRESH_SIGMA, EV_BYTES);
 
 	while (1) {
 		while (!notify_enabled) {
 			k_msleep(20);
 		}
-		printk("subscribed - hw-timed streaming %u channels interleaved, %u S/s per channel\n", N_CH, CH_RATE_HZ);
-		seq = 0;
-		rewinds = 0;
-		carry_len = carry_idx = 0;
-		uint32_t r_pos = 0;
+		printk("subscribed - detecting on %u channels\n", N_CH);
+		memset(chans, 0, sizeof(chans));
+		for (int ch = 0; ch < N_CH; ch++) {
+			chans[ch].noise = 200.0f;           /* ~39 uV starting guess so the estimate settles quickly */
+		}
+		evq_w = evq_r = 0;
+		ev_seq = 0;
+		detected = dropped = 0;
+		uint32_t r_pos = 0, drained = 0, sent = 0, restarts = 0;
+		uint32_t last_drained = 0, last_detected = 0, last_sent = 0, last_dropped = 0;
+		int64_t first_queued = 0, next_report = k_uptime_get() + 1000;
 		acq_start();
+
 		while (notify_enabled) {
 			uint32_t w = acq_pos();
-			if (w >= RESTART_AT) {
-				printk("region full - clean restart (expected every ~1.7 s in no-rewind mode)\n");
-				acq_stop();
+			bool wrap = w >= RESTART_AT;
+			if (wrap) {
+				acq_stop();                     /* region nearly full: stop, drain the rest, start over */
+			} else if (w > 0) {
+				w -= 1;                         /* the DMA pointer moves when a frame starts; the newest slot may not be written yet */
+			}
+			if (w > r_pos) {
+				drained += w - r_pos;
+			}
+			for (; r_pos < w; r_pos++) {
+				uint16_t s = rx_region[r_pos];
+				s = (uint16_t)((s >> 8) | (s << 8));
+				process(r_pos % N_CH, (int16_t)(s - 32768));
+			}
+			if (wrap) {
 				r_pos = 0;
-				carry_len = carry_idx = 0;
-				seq = 0;
+				restarts++;
 				acq_start();
 				continue;
 			}
-			if (w >= REWIND_AT && carry_idx == carry_len) {
-				if (acq_rewind(r_pos)) {
-					r_pos = 0;
-				} else {
-					printk("rewind failed - full restart\n");
-					acq_stop();
-					r_pos = 0;
-					carry_len = carry_idx = 0;
-					acq_start();
+
+			/* send full notifications, or whatever is queued once the oldest event has waited 5 ms */
+			uint32_t queued = evq_w - evq_r;
+			if (queued == 0) {
+				first_queued = 0;
+			} else if (first_queued == 0) {
+				first_queued = k_uptime_get();
+			}
+			if (queued >= EV_PER_NOTIFY || (queued && k_uptime_get() - first_queued >= 5)) {
+				uint32_t n = MIN(queued, (uint32_t)EV_PER_NOTIFY);
+				n = MIN(n, EV_QUEUE - (evq_r % EV_QUEUE));      /* contiguous in the queue */
+				if (bt_gatt_notify(NULL, &stream_svc.attrs[1], evq[evq_r % EV_QUEUE], n * EV_BYTES) == 0) {
+					evq_r += n; sent += n;
+					first_queued = 0;
 				}
-				continue;
 			}
-			uint32_t avail = (carry_len - carry_idx) + (w - r_pos);
-			if (avail < PKT_SAMPLES) {
-				k_yield();
-				continue;
-			}
-			pkt[0] = (uint8_t)seq;
-			pkt[1] = (uint8_t)(seq >> 8);
-			for (uint32_t k = 0; k < PKT_SAMPLES; k++) {
-				uint16_t s;
-				if (carry_idx < carry_len) {
-					s = carry[carry_idx++];
-				} else {
-					s = rx_region[r_pos++];
-				}
-				s = (uint16_t)((s >> 8) | (s << 8));
-				pkt[2 + 2 * k]     = (uint8_t)s;
-				pkt[2 + 2 * k + 1] = (uint8_t)(s >> 8);
-			}
-			if (carry_idx == carry_len) {
-				carry_len = carry_idx = 0;
-			}
-			int err;
-			do {
-				err = bt_gatt_notify(NULL, &stream_svc.attrs[1], pkt, sizeof(pkt));
-				if (err) {
-					if (acq_pos() >= RESTART_AT) {
-						break;          
-					}
-					k_yield();
-				}
-			} while (err && notify_enabled);
-			if (!err) {
-				seq++;
-			}
-			if ((seq % 1000) == 0) {
-				printk("[acq] pos %u  rewinds %u\n", acq_pos(), rewinds);
+			k_yield();
+
+			if (k_uptime_get() >= next_report) {
+				next_report += 1000;
+				printk("[debug] %u S/s drained  ch0 noise %u uV  detected %u/s  sent %u/s  dropped %u/s  queued %u  restarts %u\n",
+				       drained - last_drained, (unsigned)(chans[0].noise * SIGMA_PER_MEAN * 0.195f),
+				       detected - last_detected, sent - last_sent, dropped - last_dropped, evq_w - evq_r, restarts);
+				last_drained = drained; last_detected = detected; last_sent = sent; last_dropped = dropped;
 			}
 		}
 		acq_stop();
