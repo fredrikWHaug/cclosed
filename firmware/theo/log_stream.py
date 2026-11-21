@@ -6,7 +6,7 @@
 import asyncio, struct, sys, time
 from bleak import BleakClient, BleakScanner
 
-NAME = "window"
+NAME = "debug"
 CHR = "12345678-1234-5678-1234-56789abcdef1"
 
 path, seconds = sys.argv[1], float(sys.argv[2])
