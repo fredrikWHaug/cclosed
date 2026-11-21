@@ -11,7 +11,7 @@
 #include <hal/nrf_dppi.h>
 #include <hal/nrf_gpio.h>
 
-/* Spike windows from 4 channels at 20 kS/s, burst-scheduled (all channels back to back once per sample period). Every converted channel needs a wire. */
+/* Spike windows from 6 channels at 20 kS/s, burst-scheduled (all channels back to back once per sample period). Every converted channel needs a wire. */
 #define N_CH 4
 #define CH_RATE_HZ 20000u
 /* 1: send every sample (seq u16 | 120 x u16 codes) for the raw benchmark.  0: detect spikes and send only the windows. */
@@ -51,7 +51,7 @@ BUILD_ASSERT(RATE_HZ <= 1050000u, "RHD2164 ADC tops out at 1.05 MS/s total");
 #define HP_HZ 300.0f
 #define LP_HZ 6000.0f
 #define USE_DIGITAL_LP (FH_HZ > 6000)   /* at low rates the Intan's analog band (FH_HZ) already limits the band */
-#define THRESH_SIGMA 5.0f
+#define THRESH_SIGMA 4.0f
 #define SIGMA_PER_MEAN 1.3263f           /* sigma / mean|y| for Gaussian y clipped at 3x the estimate (1.2533 unclipped) */
 #define SETTLE_MS 500u                   /* no detections while the noise estimate warms up */
 #define RESTART_BLANK_MS 1u              /* no noise update for this long after a restart */
