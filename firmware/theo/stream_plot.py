@@ -6,7 +6,7 @@ from bleak import BleakClient, BleakScanner
 import matplotlib.pyplot as plt
 import matplotlib.animation as animation
 
-NAME = "debug"
+NAME = "burst7"
 CHR = "12345678-1234-5678-1234-56789abcdef1"
 RATE = 12000                                 # per channel
 UV_PER_CODE = 0.195
