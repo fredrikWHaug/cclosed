@@ -1,13 +1,10 @@
 build/
-
 venv/
 __pycache__/
 *.pyc
 .DS_Store
-
 .claude/
 .vscode
-
 *.aux
 *.log
 *.pdf
@@ -18,8 +15,8 @@ __pycache__/
 *.svg
 *.png
 *.docx
-# KiCad local/generated files
 *-backups/
 *.lck
 fp-info-cache
 *.kicad_prl
+.venv/
