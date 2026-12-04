@@ -107,8 +107,6 @@
     @keyframes scroll40 { to { transform: translateX(-40px); } }
     #fig-rf .wave { animation: radiate 1.5s ease-out infinite; opacity: 0; }
     @keyframes radiate { 0% { opacity: 0; } 30% { opacity: 0.9; } 100% { opacity: 0; } }
-    #fig-clk .fast { animation: scroll20 0.25s linear infinite; }
-    #fig-clk .slow { animation: scroll180 4s linear infinite; }
     @keyframes scroll20 { to { transform: translateX(-20px); } }
     @keyframes scroll180 { to { transform: translateX(-180px); } }
     #fig-swd .clk { animation: dash 0.3s linear infinite; }
@@ -164,7 +162,7 @@
       <dt>Scheduling</dt><dd>burst: all channels back to back, 2 µs apart, once per sample period</dd>
       <dt>Signalling</dt><dd>CMOS, LVDS_en tied to ground</dd>
       <dt>Pins</dt><dd>SCLK P2.01 · MOSI P2.02 · MISO P2.04 · CS P2.05</dd>
-      <dt>On this board</dt><dd>33 Ω series resistors R1 to R4, short traces</dd>
+      <dt>On this board</dt><dd>33 Ω series resistors R1 to R4 directly under the Intan's pins; all four lines 12.1 mm long, matched within 0.1 mm</dd>
     </dl>
     <p class="note">The frame figure is a placeholder for the scope captures. The scheduling comparison is qualitative,
       from stream plots; a quantitative noise measurement of both schemes has not been made.</p>
@@ -215,7 +213,7 @@
       <dt>Resolution</dt><dd>16 bits, 0.195 µV per step</dd>
       <dt>Max rate</dt><dd>1.05 MS/s per 32-channel half</dd>
       <dt>Band</dt><dd>set by registers; 10 Hz to 7.5 kHz in the 20 kS/s configuration</dd>
-      <dt>Supply</dt><dd>own regulator U3; 2 × 100 nF (C20, C21), 10 nF on ADC_ref (C22)</dd>
+      <dt>Supply</dt><dd>own regulator U3; 2 × 100 nF (C20, C21) and 10 nF on ADC_ref (C22), 1.3 mm below the pins they serve</dd>
       <dt>Firmware</dt><dd>reads in0 to in31; in32 to in63 arrive on the other MISO clock edge and are not read</dd>
     </dl>
     <p class="note">Noise figures are from the jumper-wire bench rig, not this board.</p>
@@ -229,12 +227,14 @@
     </div>
     <svg class="scope" id="fig-ffc" viewBox="0 0 520 150" role="img"
          aria-label="Pin map of the 71-way connector: ground and reference at both ends, electrodes E0 to E63 in between"></svg>
-    <p>The SU-8 probe's flat flex cable plugs in here. Each of its 64 electrode traces lands on one Intan input,
-      E0 on in0 through E63 on in63. Reference and ground sit at both ends of the cable, so the probe's reference
+    <p>The SU-8 probe's flat flex cable plugs in here. Each of its 64 electrode traces lands on one Intan input.
+      Most follow the connector's order; 15 neighbouring pairs are swapped so that every trace reaches its pad on the top
+      or bottom layer and the inner ground and power layers stay whole. Reference and ground sit at both ends of the cable, so the probe's reference
       electrode and the shield reach the board through short, symmetric paths.</p>
     <dl class="facts">
       <dt>Contacts</dt><dd>71 at 0.3 mm pitch, plus shield tabs to ground</dd>
-      <dt>Pin map</dt><dd>1 GND · 2 REF · 3–66 E0–E63 · 67 REF · 68–71 GND</dd>
+      <dt>Pin map</dt><dd>1 GND · 2 REF · 3–66 electrodes · 67 REF · 68–71 GND</dd>
+      <dt>Order</dt><dd>pin 3 to in0 up to pin 66 to in63, except swapped pairs in1↔in2 through in13↔in14 and in33↔in34 through in47↔in48</dd>
       <dt>Reference</dt><dd>to the Intan's ref_elec; 0 Ω link R5 to ground, not fitted</dd>
       <dt>Why 64</dt><dd>one RHD2164 has 64 inputs; the lab's mouse probes use an 80-channel cable</dd>
     </dl>
@@ -281,72 +281,32 @@
       <dt>Capacitors</dt><dd>1 µF in and out on each (C30 to C33), plus decoupling at each chip</dd>
       <dt>Enable</dt><dd>tied to the battery, always on</dd>
     </dl>
-    <p class="note">Layout still decides the result: keep +3V3_A short and away from the radio and the DC/DC inductor.</p>
+    <p class="note">Each rail has its own area on the inner power layer: +3V3_A under the Intan and probe connector, +3V3_D under the module.</p>
   </aside>
 
   <aside class="panel" id="rf-panel" aria-hidden="true">
     <button class="close" aria-label="Close">×</button>
     <div class="handle">
-      <h2>Antenna</h2>
-      <p class="sub">Johanson 2450AT18A100 chip antenna, 2.4 GHz Bluetooth LE (AE1)</p>
+      <h2>Radio module</h2>
+      <p class="sub">Fanstel BM20BC with the nRF54LM20B inside (U1)</p>
     </div>
     <svg class="scope" id="fig-rf" viewBox="0 0 520 170" role="img"
-         aria-label="Matching ladder from the nRF antenna pin through three inductors and shunt capacitors to the chip antenna"></svg>
-    <p>The nRF's radio pin drives the chip antenna through a five-part LC ladder that matches the chip to the antenna.
-      The headstage streams to a second nRF over Bluetooth LE 2M PHY. That link carries about 1.05 Mbit/s, while a Mac
-      as the receiver tops out near 470 kbit/s, which is why the relay exists.</p>
+         aria-label="Inside the module: the nRF54LM20B with two crystals and the DC/DC inductors, feeding an antenna that radiates off the board edge"></svg>
+    <p>The nRF54LM20B sits on a ready-made module. The module carries the parts the bare chip needs around it: both
+      crystals, the DC/DC inductors and the antenna. The board supplies 3.3 V with two decoupling capacitors and routes
+      SPI, SWD, the status LED and the battery sense to it.</p>
+    <p>The headstage streams over Bluetooth LE straight to a Mac. Raw samples do not fit that link: 6 channels at
+      12 kS/s delivered 27% of the data. Sending a short window around each detected spike does fit.</p>
     <dl class="facts">
-      <dt>Match</dt><dd>L2 3.6 nH · C3 1.2 pF · L3 4.7 nH · C12 1.5 pF · L4 3.3 nH · C13 not fitted</dd>
-      <dt>Link</dt><dd>BLE 2M PHY, 7.5 ms interval, 244-byte notifications</dd>
-      <dt>Throughput</dt><dd>about 1.05 Mbit/s to the nRF relay, 450 to 470 kbit/s to a Mac</dd>
-      <dt>Raw stream</dt><dd>484 kbit/s for 1 channel at 30 kS/s</dd>
+      <dt>Module</dt><dd>10.0 × 16.2 × 2 mm, 90 pads at 0.9 mm pitch</dd>
+      <dt>Inside</dt><dd>nRF54LM20B, 32 MHz and 32.768 kHz crystals, DC/DC inductors, antenna</dd>
+      <dt>Supply</dt><dd>1.7 to 3.6 V; here +3V3_D from U4 with C4 10 µF and C5 100 nF</dd>
+      <dt>Antenna</dt><dd>the last 5.5 mm of the module overhangs the board's bottom edge</dd>
+      <dt>Link</dt><dd>Bluetooth LE to a Mac, about 244 to 312 kbit/s</dd>
+      <dt>Spike windows</dt><dd>195 kbit/s at 6 channels × 12 kS/s, no lost events</dd>
     </dl>
-    <p class="note">The values come from Nordic's reference board, which uses a different antenna. They need retuning
-      with a network analyzer on the real board.</p>
-  </aside>
-
-  <aside class="panel" id="clk-panel" aria-hidden="true">
-    <button class="close" aria-label="Close">×</button>
-    <div class="handle">
-      <h2>Clocks</h2>
-      <p class="sub">32 MHz (X1) and 32.768 kHz (X2) crystals</p>
-    </div>
-    <svg class="scope" id="fig-clk" viewBox="0 0 520 170" role="img"
-         aria-label="A fast 32 MHz clock and a slow 32.768 kHz clock"></svg>
-    <p>The 32 MHz crystal is the radio's frequency reference. Bluetooth needs its accuracy to stay on channel, so it is
-      required. The 32.768 kHz crystal keeps time while the chip sleeps between radio events. Without it, the nRF falls
-      back to a less accurate internal oscillator, which costs power. The nRF54 has internal load capacitors for both,
-      so no external capacitors are needed.</p>
-    <dl class="facts">
-      <dt>X1</dt><dd>32 MHz, 2.0 × 1.6 mm, on XC1 / XC2</dd>
-      <dt>X2</dt><dd>32.768 kHz, 2.0 × 1.2 mm, on P1.20/XL1 and P1.21/XL2</dd>
-      <dt>Load caps</dt><dd>inside the nRF, set in firmware</dd>
-      <dt>Layout</dt><dd>right next to the chip, short traces, ground underneath</dd>
-    </dl>
-    <p class="note">Waveforms not to scale; the real ratio is about 977 : 1. KiCad has no 3D model for X2, so it doesn't
-      appear in this render.</p>
-  </aside>
-
-  <aside class="panel" id="dcdc-panel" aria-hidden="true">
-    <button class="close" aria-label="Close">×</button>
-    <div class="handle">
-      <h2>nRF power stage</h2>
-      <p class="sub">On-chip DC/DC converter and internal regulator outputs</p>
-    </div>
-    <svg class="scope" id="fig-dcdc" viewBox="0 0 520 170" role="img"
-         aria-label="Supply flows from VDD through the on-chip DC/DC, L1, and the DECD, DECA and DECRF decoupling nodes"></svg>
-    <p>Inside the nRF, a switching DC/DC converter steps the 3.3 V supply down for the chip's core, which cuts the current
-      the radio and CPU draw from the battery. It needs the external 4.7 µH inductor L1 on the DCC pin. The chip also
-      brings out decoupling pins for its digital (DECD), analog (DECA) and radio (DECRF) supplies, each filtered the way
-      Nordic's reference design shows.</p>
-    <dl class="facts">
-      <dt>L1</dt><dd>4.7 µH, DCC → DECD</dd>
-      <dt>DECD</dt><dd>C6 4.7 µF</dd>
-      <dt>DECA</dt><dd>FB1 ferrite from DECD, C14 2.2 µF, C7 not fitted</dd>
-      <dt>DECRF</dt><dd>L5 1.0 nH in parallel with C8 1.0 pF</dd>
-      <dt>Source</dt><dd>Nordic nRF54LM20 reference layout v0.6, configuration 1</dd>
-    </dl>
-    <p class="note">The DC/DC loop (DCC → L1 → DECD → C6 → ground) switches fast; keep it tight and away from the Intan.</p>
+    <p class="note">Throughput figures are from the development-kit bench, not this board. The module footprint is drawn
+      from the datasheet and needs checking against Fanstel's land pattern.</p>
   </aside>
 
   <aside class="panel" id="swd-panel" aria-hidden="true">
@@ -414,18 +374,18 @@
     // Markers on the board, each opening the panel with id `${id}-panel`.
     // Positions come from parts.json (written by export_pcb.sh), in metres: [x, up, y] in KiCad's frame.
     const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
+    const MODULE_H = 0.002;                        // the radio module stands 2 mm above the board
     const spots = [
-      { id: "spi", label: "SPI", aria: "SPI link between the nRF and the Intan", at: p => mid(p.U1, p.U2) },
-      { id: "cnn", label: "Classification", aria: "On-chip spike classification", side: "left",
-        at: p => [p.U1[0] - 0.0025, p.U1[1], p.U1[2]] },      // 2.5 mm left of the nRF
+      { id: "spi", label: "SPI", aria: "SPI link between the nRF and the Intan", at: p => mid(p.R1, p.R2) },   // the series-resistor row
+      { id: "cnn", label: "Classification", aria: "On-chip spike classification",
+        at: p => [p.U1[0] - 0.0025, p.U1[1] + MODULE_H, p.U1[2] - 0.003] },   // on the module's shield, over the nRF
       { id: "intan", label: "Intan RHD2164", aria: "Intan amplifier and ADC", at: p => p.U2 },
       { id: "ffc", label: "Probe connector", aria: "Probe FFC connector", side: "left", at: p => p.J2 },
       { id: "batt", label: "Battery", aria: "Battery connector", at: p => p.J1 },
-      { id: "ldo", label: "Power", aria: "Low-noise regulators", side: "left", at: p => mid(p.U3, p.U4) },
-      { id: "rf", label: "Antenna", aria: "Antenna and RF matching network", at: p => p.AE1 },
-      { id: "clk", label: "Clocks", aria: "Crystals", side: "left", at: p => mid(p.X1, p.X2) },
-      { id: "dcdc", label: "nRF power stage", aria: "nRF DC/DC converter and regulator outputs", at: p => p.L1 },
-      { id: "swd", label: "Programming", aria: "SWD programming pads and status LED", at: p => p.J3 },
+      { id: "ldo", label: "Power", aria: "Low-noise regulators", side: "left", at: p => p.U3 },
+      { id: "rf", label: "Radio module", aria: "Radio module with the nRF, crystals and antenna",
+        at: p => [p.U1[0] + 0.002, p.U1[1] + MODULE_H, p.U1[2] - 0.0005] },
+      { id: "swd", label: "Programming", aria: "SWD programming header and status LED", at: p => p.J3 },
     ];
     const spotEls = {};                            // marker element per spot id, for the leader lines
     fetch("parts.json?t=" + Date.now()).then(r => r.json()).then(parts => {
@@ -799,63 +759,21 @@
       fig("fig-ldo", s);
     })();
 
-    // Antenna: ANT pin → L2 → C3 → L3 → C12 → L4 → (C13) → chip antenna, with radiating arcs
+    // Radio module: chip, crystals and DC/DC inductors inside one outline; the antenna radiates past the board edge
     (function () {
-      const y = 80;
-      let s = `<rect x="10" y="${y - 18}" width="62" height="36" rx="8" fill="white" stroke="${INK}"/>` + txt(41, y + 4, "ANT", 'text-anchor="middle"')
-        + `<path d="M72,${y} H92 M132,${y} H172 M212,${y} H252 M292,${y} H372" stroke="${INK}" stroke-width="1.6"/>`
-        + coil(92, y) + coil(172, y) + coil(252, y)
-        + shuntCap(152, y, y + 40) + shuntCap(232, y, y + 40) + shuntCap(322, y, y + 40, true)
-        + [[112, "L2 3.6 nH"], [192, "L3 4.7 nH"], [272, "L4 3.3 nH"]].map(([x, t]) => txt(x, y - 14, t, 'text-anchor="middle" font-size="9" font-weight="400"')).join("")
-        + [[152, "C3 1.2 pF"], [232, "C12 1.5 pF"], [322, "C13 DNP"]].map(([x, t]) => txt(x + 13, y + 41, t, 'font-size="9" font-weight="400"')).join("")
-        + `<path d="M372,${y} V${y - 30} M362,${y - 42} L372,${y - 30} L382,${y - 42}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
+      const y = 90;
+      let s = `<rect x="14" y="34" width="340" height="112" rx="10" fill="white" stroke="${INK}"/>` + txt(24, 26, "BM20BC module")
+        + `<rect x="30" y="58" width="130" height="64" rx="8" fill="${BLUE}" opacity="0.12"/>` + txt(95, y + 4, "nRF54LM20B", 'text-anchor="middle"')
+        + txt(186, 66, "32 MHz crystal", 'font-size="10" font-weight="400"') + txt(186, 92, "32.768 kHz crystal", 'font-size="10" font-weight="400"')
+        + coil(186, 120, 3, 5) + txt(224, 124, "DC/DC inductors", 'font-size="10" font-weight="400"')
+        + `<path d="M354,${y} H410 V${y - 30} M400,${y - 42} L410,${y - 30} L420,${y - 42}" fill="none" stroke="${INK}" stroke-width="1.8"/>`;
       for (let i = 0; i < 3; i++) {
         const r = 18 + i * 16;
-        s += `<path class="wave" style="animation-delay:${i * 0.5}s" d="M${372 + r * 0.7},${y - 36 - r * 0.7} A${r},${r} 0 0 1 ${372 + r * 0.7},${y - 36 + r * 0.7}"
+        s += `<path class="wave" style="animation-delay:${i * 0.5}s" d="M${410 + r * 0.7},${y - 36 - r * 0.7} A${r},${r} 0 0 1 ${410 + r * 0.7},${y - 36 + r * 0.7}"
                 fill="none" stroke="${ACC}" stroke-width="2"/>`;
       }
-      s += txt(372, y + 22, "AE1", 'text-anchor="middle" font-size="10"') + txt(470, 160, "2.4 GHz BLE", 'text-anchor="middle"');
+      s += txt(410, y + 22, "antenna", 'text-anchor="middle" font-size="10"') + txt(470, 160, "2.4 GHz BLE", 'text-anchor="middle"');
       fig("fig-rf", s);
-    })();
-
-    // Clocks: a fast and a slow sine scrolling past (not to scale)
-    (function () {
-      const sine = (y, period, amp, x0, x1) => {
-        let d = `M${x0},${y}`;
-        for (let x = x0; x <= x1; x += 2) d += ` L${x},${(y - amp * Math.sin(((x - x0) / period) * 2 * Math.PI)).toFixed(1)}`;
-        return d;
-      };
-      const s = `<defs><clipPath id="clk-clip"><rect x="140" y="0" width="360" height="170"/></clipPath></defs>
-        <g clip-path="url(#clk-clip)">
-          <path class="fast" d="${sine(55, 20, 18, 140, 540)}" fill="none" stroke="${BLUE}" stroke-width="1.8"/>
-          <path class="slow" d="${sine(125, 180, 22, 140, 720)}" fill="none" stroke="${AMBER}" stroke-width="2"/>
-        </g>`
-        + txt(10, 51, "X1 · 32 MHz") + txt(10, 66, "radio reference", 'font-size="9" font-weight="400"')
-        + txt(10, 121, "X2 · 32.768 kHz") + txt(10, 136, "sleep timer", 'font-size="9" font-weight="400"');
-      fig("fig-clk", s);
-    })();
-
-    // nRF power stage: VDD → on-chip DC/DC → DCC → L1 → DECD → FB1 → DECA → L5 ∥ C8 → DECRF; current dots flow along
-    (function () {
-      const y = 60;
-      const node = (x, name) => `<circle cx="${x}" cy="${y}" r="4" fill="${ACC}"/>` + txt(x, y - 12, name, 'text-anchor="middle" font-size="10"');
-      let s = `<rect x="44" y="${y - 22}" width="78" height="44" rx="8" fill="${BLUE}" opacity="0.12"/>`
-        + txt(83, y - 2, "DC/DC", 'text-anchor="middle"') + txt(83, y + 12, "inside the nRF", 'text-anchor="middle" font-size="8" font-weight="400"')
-        + `<path id="dcdc-path" d="M14,${y} H44 M122,${y} H170 M210,${y} H260 M290,${y} H330 M380,${y} H420" stroke="${INK}" stroke-width="1.6" fill="none"/>`
-        + txt(14, y - 12, "VDD", 'font-size="10"')
-        + coil(170, y) + `<rect x="260" y="${y - 8}" width="30" height="16" rx="3" fill="${GREY}" opacity="0.5"/>`
-        + `<rect x="330" y="${y - 10}" width="50" height="20" rx="4" fill="white" stroke="${INK}"/>` + txt(355, y + 4, "L5 ∥ C8", 'text-anchor="middle" font-size="9" font-weight="400"')
-        + node(146, "DCC") + node(235, "DECD") + node(305, "DECA") + node(420, "DECRF")
-        + shuntCap(235, y, y + 40) + shuntCap(305, y, y + 40)
-        + txt(190, y + 22, "L1 4.7 µH", 'text-anchor="middle" font-size="9" font-weight="400"')
-        + txt(275, y + 22, "FB1", 'text-anchor="middle" font-size="9" font-weight="400"')
-        + txt(248, y + 42, "C6 4.7 µF", 'font-size="9" font-weight="400"') + txt(318, y + 42, "C14 2.2 µF", 'font-size="9" font-weight="400"')
-        + txt(440, y + 4, "→ radio", 'font-size="10"');
-      for (let i = 0; i < 4; i++) {
-        s += `<circle r="3" fill="${AMBER}"><animateMotion dur="2.4s" begin="${i * 0.6}s" repeatCount="indefinite"
-                path="M14,${y} H420"/></circle>`;
-      }
-      fig("fig-dcdc", s);
     })();
 
     // Programming: debugger ↔ nRF over SWD, clock and data marching; the status LED blinks
