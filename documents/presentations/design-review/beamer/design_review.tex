@@ -1,0 +1,762 @@
+% Harvard ES100 design review -- Beamer remake of design_review.pptx
+% Build: latexmk -lualatex design_review.tex
+\documentclass[aspectratio=169,11pt]{beamer}
+
+% ---------- theme ----------
+\usetheme{Madrid}
+\usefonttheme{professionalfonts}
+\usepackage{fontspec}
+\setsansfont{FiraSans}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-SemiBold, ItalicFont=*-Italic, BoldItalicFont=*-SemiBoldItalic]
+\setmonofont{FiraMono}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, Scale=0.92]
+\usepackage{unicode-math}
+\setmathfont{FiraMath-Regular.otf}
+
+\definecolor{crimson}{HTML}{A51C30}
+\definecolor{ink}{HTML}{1F2933}
+\definecolor{slate}{HTML}{52606D}
+\definecolor{mist}{HTML}{F3F4F6}
+\definecolor{amber}{HTML}{C2410C}
+
+\setbeamercolor{structure}{fg=crimson}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{palette primary}{bg=crimson,fg=white}
+\setbeamercolor{palette secondary}{bg=crimson!82!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=ink,fg=white}
+\setbeamercolor{frametitle}{bg=crimson,fg=white}
+\setbeamercolor{title}{bg=crimson,fg=white}
+\setbeamercolor{author in head/foot}{bg=ink,fg=white}
+\setbeamercolor{title in head/foot}{bg=crimson!82!black,fg=white}
+\setbeamercolor{date in head/foot}{bg=crimson,fg=white}
+\setbeamercolor{block title}{bg=crimson,fg=white}
+\setbeamercolor{block body}{bg=mist,fg=ink}
+\setbeamercolor{block title alerted}{bg=ink,fg=white}
+\setbeamercolor{block body alerted}{bg=mist,fg=ink}
+\setbeamercolor{item}{fg=crimson}
+\setbeamercolor{caption name}{fg=crimson}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{itemize subitem}{\color{slate}--}
+\setbeamertemplate{enumerate items}[default]
+\setbeamertemplate{caption}[numbered]
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamerfont{title}{size=\LARGE,series=\bfseries}
+\setbeamerfont{subtitle}{size=\normalsize}
+\setbeamerfont{footnote}{size=\tiny}
+\setlength{\leftmargini}{1.4em}
+
+% ---------- packages ----------
+\usepackage{booktabs,array,colortbl}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,fit}
+\graphicspath{{figures/}}
+
+% ---------- helpers ----------
+\newcommand{\takeaway}[1]{\vfill{\color{crimson}\bfseries #1}}
+\newcommand{\src}[1]{{\tiny\color{slate}#1}}
+\newcommand{\toadd}[1]{{\small\itshape\color{slate}To add: #1}}
+\newcommand{\spec}[1]{\textbf{\color{crimson}#1}}
+\newcommand{\partframe}[3]{%  number, title, subtitle
+  {\setbeamercolor{background canvas}{bg=crimson}
+   \begin{frame}[plain,noframenumbering]
+     \vfill
+     {\color{white}\small\bfseries PART #1}\par\vspace{0.6em}
+     {\color{white}\Huge\bfseries #2}\par\vspace{0.8em}
+     {\color{white!80!crimson}\large #3}
+     \vfill
+   \end{frame}}}
+
+% ---------- metadata ----------
+\title[Edge Implementation of Neural Spike Sorting]{Tackling a Bandwidth Bottleneck:\\Edge Implementation of Neural Spike Sorting}
+\subtitle{Harvard ES100 Design Review}
+\author[F. Willumsen Haug]{Fredrik Willumsen Haug}
+\institute[Harvard SEAS]{Bioengineering; Electrical and Computer Engineering Track\\[0.4em]
+  Advised by Professor Gage Hills and Dr.~Saehyuck Oh}
+\date[ES100 Design Review]{}
+
+\begin{document}
+
+% ============================================================ 1
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% ============================================================ 2
+\begin{frame}{Design Review Outline}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Part 1: Introduction}
+        \begin{enumerate}
+          \item Background and Motivation
+          \item Problem Identification
+          \item Technical Specifications
+          \item Existing Solutions
+        \end{enumerate}
+      \end{block}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Part 2: Engineering Design}
+        \begin{enumerate}\setcounter{enumi}{4}
+          \item Proposed Solution
+          \item Design
+          \item Implementation
+          \item Testing and Validation
+        \end{enumerate}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ 3
+\partframe{1}{Introduction}{From how neurons signal to why their data cannot leave the animal}
+
+\begin{frame}{Part 1: Introduction}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Background and Motivation}
+      \begin{itemize}
+        \item Voltages as a Basis for Neural Signaling
+        \item From Patch Clamp to Multielectrode Arrays
+        \item Problem Preface: The Numbers Tell the Story
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{\color{crimson}Problem Identification}
+      \begin{itemize}
+        \item Nyquist Sampling is Incompatible With Multielectrode Arrays
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Technical Specifications}
+      \begin{itemize}
+        \item Specifications as a Window to Good Engineering Design
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{\color{crimson}Existing Solutions}
+      \begin{itemize}
+        \item Tethering
+        \item ASIC Implementations
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ Background
+\section{Background and Motivation}
+
+\begin{frame}{Voltages as a Basis for Neural Signaling}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.50\textwidth}
+      \centering
+      \includegraphics[width=0.78\linewidth]{membrane}\\[0.1em]
+      {\scriptsize Ion channels move charge across the membrane}\\[0.5em]
+      \includegraphics[width=0.62\linewidth]{patch_clamp}\\[0.1em]
+      {\scriptsize Patch clamp: one electrode, one neuron}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \includegraphics[height=0.60\textheight]{action_potential}
+    \end{column}
+  \end{columns}
+  \takeaway{Neurons communicate with voltage: an action potential swings the membrane by about 100\,mV within a few milliseconds.}
+  \note{The way neurons communicate is through electrical signals, which is not obvious from the molecules on the screen.
+    Get to electrical signals very quickly. Always point to the figure being discussed.}
+\end{frame}
+
+\begin{frame}{From Patch Clamp to Multielectrode Arrays}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.19\textwidth}
+      \centering\includegraphics[height=0.50\textheight]{brain_probe}\\[0.2em]
+      {\scriptsize Probe through the brain}
+    \end{column}
+    \begin{column}{0.27\textwidth}
+      \centering\includegraphics[width=\linewidth]{probe_shank}\\[0.2em]
+      {\scriptsize Hundreds of recording sites per shank}
+    \end{column}
+    \begin{column}{0.20\textwidth}
+      \centering\includegraphics[height=0.50\textheight]{rat_headstage}\\[0.2em]
+      {\scriptsize Performed in vivo}
+    \end{column}
+    \begin{column}{0.30\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[inner sep=0] (n) {\includegraphics[height=0.40\textheight]{neurons_electrodes}};
+        \node[inner sep=0, right=0.25cm of n.north east, anchor=north west] (a) {\includegraphics[width=1.55cm]{waveform_a}};
+        \node[inner sep=0, below=0.35cm of a] (b) {\includegraphics[width=1.55cm]{waveform_b}};
+        \draw[-{Stealth[length=1.6mm]}, slate, line width=0.5pt] ($(b.south west)+(-0.1,-0.15)$) -- node[below, font=\tiny, text=slate] {ms} ($(b.south east)+(0.1,-0.15)$);
+        \draw[-{Stealth[length=1.6mm]}, slate, line width=0.5pt] ($(b.south west)+(-0.1,-0.15)$) -- node[left, font=\tiny, text=slate] {V} ($(a.north west)+(-0.1,0.1)$);
+      \end{tikzpicture}\\[0.2em]
+      {\scriptsize Each neuron leaves its own waveform}
+    \end{column}
+  \end{columns}
+  \vspace{0.3em}
+  \hfill\src{Probe and in-vivo images: Jun et al.\ 2017}
+  \takeaway{Arrays record many neurons at once and continuously; that density is where the data volume comes from.}
+  \note{Establish a lot here, make it clear and move on. Things are measured through these arrays, allowing a lot of continuous
+    measurement. Arrays are too dense for all the information to be transferred. People are trying to transmit all of the data;
+    I have a better way to do it. If all data, then only four channels. Solve the problem using available equipment.
+    Could go from here to problem statement to spec: all the reasons for the specs come from what is shown here.}
+\end{frame}
+
+\begin{frame}{Problem Preface: Numbers Tell the Story}
+  \centering
+  The industry-standard sampling frequency for extracellular recordings is \textbf{30\,kHz}.
+  \vspace{1.4em}
+
+  {\Large
+  \[
+    16\,\frac{\text{bits}}{\text{sample}} \;\times\; 30{,}000\,\frac{\text{samples}}{\text{s}} \;\times\; 5120\ \text{channels}^{\,*}
+    \;=\; {\color{crimson}\symbf{2.5\ Gbps}}
+  \]}
+  \vspace{1.6em}
+
+  {\footnotesize\color{slate}$^{*}$ Using the Neuropixels 2.0 quad base}
+\end{frame}
+
+\begin{frame}{Problem Preface: Numbers Tell the Story}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{tikzpicture}[x=1cm,y=1cm]
+        \fill[crimson] (0,1.5) rectangle (7.2,2.2);
+        \node[anchor=west, text=white, font=\bfseries] at (0.15,1.85) {Generated: 2.5\,Gbps};
+        \fill[mist] (0,0.3) rectangle (7.2,1.0);
+        \fill[ink] (0,0.3) rectangle (0.05,1.0);
+        \node[anchor=west, font=\bfseries] at (0.2,0.65) {Bluetooth LE: 2\,Mbps};
+        \draw[slate, line width=0.4pt, -{Stealth[length=1.6mm]}] (1.1,-0.25) -- (0.06,0.25);
+        \node[anchor=west, font=\footnotesize, text=slate] at (1.15,-0.3) {drawn to scale: 0.006\,cm of 7.2\,cm};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \centering
+      {\fontsize{44}{48}\selectfont\bfseries\color{crimson}0.08\,\%}\\[0.5em]
+      of the data generated fits through\\a Bluetooth LE 2M link
+    \end{column}
+  \end{columns}
+  \vspace{1.2em}
+  \begin{block}{Bluetooth Core Specification}
+    \small ``A symbol rate of 2\,Msym/s may be supported, with a bit rate of 2\,Mb/s, which is referred to as the LE 2M PHY.''
+    \hfill\src{Bluetooth Core Spec v6.3, Vol 1, Part A, Paragraph 1.2}
+  \end{block}
+\end{frame}
+
+% ============================================================ Problem
+\section{Problem Identification}
+
+\begin{frame}{Problem Definition}
+  \vfill
+  \begin{block}{Nyquist sampling is incompatible with multielectrode arrays}
+    \large\vspace{0.4em}
+    The complete neural data generated from multielectrode array recordings using Nyquist sampling
+    \textbf{cannot be obtained from freely moving animals}.
+    \vspace{0.4em}
+  \end{block}
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.31\textwidth}\centering
+      {\Large\bfseries\color{crimson}2.5\,Gbps}\\{\footnotesize generated by one array}
+    \end{column}
+    \begin{column}{0.31\textwidth}\centering
+      {\Large\bfseries\color{crimson}2\,Mbps}\\{\footnotesize carried by Bluetooth LE}
+    \end{column}
+    \begin{column}{0.31\textwidth}\centering
+      {\Large\bfseries\color{crimson}4 channels}\\{\footnotesize fit if every sample is sent}
+    \end{column}
+  \end{columns}
+  \vfill
+  \note{Just having what is highlighted is reasonable with an appropriate rephrase.}
+\end{frame}
+
+% ============================================================ Specs
+\section{Technical Specifications}
+
+\begin{frame}{Technical Specifications}
+  \centering
+  \scriptsize
+  \renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{9pt}
+  \begin{tabular}{@{}l l l l l@{}}
+    \toprule
+    \textbf{Label} & \textbf{Requirement} & \textbf{Specification} & \textbf{Value} & \textbf{Measurement method} \\
+    \midrule
+    \multicolumn{5}{@{}l}{\spec{F1 -- Acquire}} \\
+    T1 & Channels at lab scale & channel count & $\geq 5$, 32, 128 asp. & channels in the stream \\
+    T2 & Sample the spike band & per-channel rate & $\geq 12$\,kS/s, 30\,kS/s & FFT, timer, drop counts \\
+    T3 & Spikes above noise floor & resolution, noise & 16-bit, $\leq 5\,\mu$Vrms & noise on shorted input \\
+    \multicolumn{5}{@{}l}{\spec{F2 -- Detect}} \\
+    T4 & Separate spikes from LFP & high-pass corner & $\sim$300\,Hz & frequency sweep \\
+    T5 & Detect spikes reliably & TPR, precision & $\geq 90\%$, 97--100\% asp. & vs.\ Kilosort, $\pm 1$\,ms \\
+    \multicolumn{5}{@{}l}{\spec{F3 -- Log}} \\
+    T6 & Timestamp each spike & timestamp, jitter & one per spike & jitter vs.\ sync marker \\
+    \multicolumn{5}{@{}l}{\spec{F4 -- Classify}} \\
+    T7 & Unit identity per spike & unit label & one of $K$ & inspect output \\
+    T8 & Classify above chance & accuracy & $> 1/K$, 85--98\% asp. & confusion vs.\ Kilosort \\
+    \multicolumn{5}{@{}l}{\spec{F5 -- Transmit}} \\
+    T9 & Send only identity, time & packet content & 5\,B (1 ID + 4 ts) & inspect packets \\
+    \multicolumn{5}{@{}l}{\spec{System-level}} \\
+    T10 & Run on a head battery & power, radio share & $\lesssim 100$\,mW, $\geq 1$\,h & current $\times$ voltage, profile radio \\
+    &  &  & $<1.5$\,g, $\geq 72$\,h asp. & \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.2em}
+  {\scriptsize\color{slate}Five functions, F1 to F5, each with testable specifications; ``asp.'' marks the aspirational target.}
+  \note{Explain the table: specifications as a window to good engineering design.}
+\end{frame}
+
+% ============================================================ Existing
+\section{Existing Solutions}
+
+\begin{frame}{Existing Solutions: Tethered Systems}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \textbf{\color{crimson}Approach}
+      \begin{itemize}
+        \item A cable carries every channel at the full sampling rate from the headstage to a rack-mounted recorder.
+        \item The complete data is kept: sorting happens offline.
+      \end{itemize}
+      \vspace{0.5em}
+      \textbf{\color{crimson}Where it falls short of the specifications}
+      \begin{itemize}
+        \item The animal is not freely moving: the cable limits range, twists, and loads the head.
+        \item One animal per rig, in a constrained arena.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \begin{alertblock}{Verdict}
+        Solves the data problem by giving up the freely moving animal.
+      \end{alertblock}
+      \vspace{0.6em}
+      \toadd{representative systems, their channel counts and data rates, with citations and a figure.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Existing Solutions: ASIC Implementations}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \textbf{\color{crimson}Approach}
+      \begin{itemize}
+        \item A custom chip amplifies, digitizes, and reduces the data next to the electrodes, then transmits wirelessly.
+        \item Power and size are tuned to the application.
+      \end{itemize}
+      \vspace{0.5em}
+      \textbf{\color{crimson}Where it falls short of the specifications}
+      \begin{itemize}
+        \item Custom silicon: long design and fabrication cycles, high cost.
+        \item The processing is fixed once the chip is made; not available to a typical lab.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \begin{alertblock}{Verdict}
+        Solves the problem for one design, at a cost and timescale outside lab-scale reach.
+      \end{alertblock}
+      \vspace{0.6em}
+      \toadd{representative chips with channel count, power and compression method, with citations.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Existing Solutions Against the Problem}
+  \centering
+  \small\renewcommand{\arraystretch}{1.45}\setlength{\tabcolsep}{8pt}
+  \begin{tabular}{@{}l c c c@{}}
+    \toprule
+     & \textbf{Tethered} & \textbf{Custom ASIC} & \textbf{This work} \\
+    \midrule
+    Freely moving animal & \textcolor{amber}{limited by cable} & \textcolor{crimson}{yes} & \textcolor{crimson}{yes} \\
+    Neural information retained & \textcolor{crimson}{all samples} & depends on design & spike identity, time \\
+    Built from available parts & \textcolor{crimson}{yes} & \textcolor{amber}{no} & \textcolor{crimson}{yes} \\
+    Processing can be changed & offline, freely & \textcolor{amber}{fixed in silicon} & \textcolor{crimson}{firmware update} \\
+    \bottomrule
+  \end{tabular}
+  \takeaway{The gap: a wireless system a lab can build from available parts, with processing that can still change.}
+  \note{Emphasize the shortcomings of existing solutions; they should lead to my design.
+    Order: problem definition, specs, existing solutions failing to meet specs, then what I am doing.}
+\end{frame}
+
+% ============================================================ Part 2
+\partframe{2}{One Engineering Design Iteration}{Proposed solution, design, implementation, validation}
+
+\begin{frame}{Part 2: One Engineering Design Iteration}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Proposed Solution}
+      \begin{itemize}
+        \item Edge Implementation of Neural Spike Sorting
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{\color{crimson}Design}
+      \begin{itemize}
+        \item Theoretical Framework and Simulation
+        \item Firmware Design
+        \item Hardware Design
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Implementation}
+      \begin{itemize}
+        \item Three-Component Bench Prototype
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{\color{crimson}Validation}
+      \begin{itemize}
+        \item Signal to Noise Ratio
+        \item Prediction Accuracy
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ Proposed
+\section{Proposed Solution}
+
+\begin{frame}{Proposed Solution: Edge Implementation of Neural Spike Sorting}
+  \centering
+  \includegraphics[width=0.66\linewidth]{proposed_solution}
+  \vspace{0.1em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \centering{\footnotesize Sending every sample}\\
+      {\large\bfseries 60\,000 bytes per second}\\{\footnotesize per channel, at 16 bits and 30\,kS/s}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \centering{\footnotesize Sending what the experiment needs}\\
+      {\large\bfseries\color{crimson}5 bytes per spike}\\{\footnotesize which neuron fired, and when}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ Design
+\section{Design}
+
+\begin{frame}{Design: Theoretical Framework and Simulation}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=ink, rounded corners=3pt, fill=mist, minimum width=2.35cm, minimum height=1.25cm, align=center, font=\small},
+      ar/.style={-{Stealth[length=2.2mm]}, line width=0.9pt, ink}]
+    \node[st] (f) {Band-pass\\300--5000\,Hz};
+    \node[st, right=0.55cm of f] (d) {Threshold\\$4\sigma$ of noise};
+    \node[st, right=0.55cm of d] (a) {Align\\on the trough};
+    \node[st, right=0.55cm of a] (s) {Cut a\\spike window};
+    \node[st, right=0.55cm of s, fill=crimson!12, draw=crimson] (c) {Nearest\\template};
+    \draw[ar] (f) -- (d); \draw[ar] (d) -- (a); \draw[ar] (a) -- (s); \draw[ar] (s) -- (c);
+    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, slate] ($(f.south west)+(0,-0.15)$) -- node[below=6pt, font=\footnotesize, text=slate] {causal, sample by sample: runs unchanged on the microcontroller} ($(s.south east)+(0,-0.15)$);
+    \node[below=0.33cm of c, font=\footnotesize, text=crimson, align=center] {templates learned\\offline};
+  \end{tikzpicture}
+  \vspace{0.9em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Framework}
+      \begin{itemize}
+        \item A spike is a short event; only its window carries information about which neuron fired.
+        \item Each neuron's waveform is stable enough to act as its template.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{crimson}Simulation}
+      \begin{itemize}
+        \item The full chain runs offline on data recorded from the bench before any firmware is written.
+        \item Offline clustering supplies the labels the classifier is scored against.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Design: Firmware}
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+      fn/.style={draw=ink, line width=0.9pt, rounded corners=4pt, fill=mist, minimum width=2.1cm, minimum height=2.75cm, align=center, font=\footnotesize, text width=1.95cm, execute at begin node={\hyphenpenalty=10000 \exhyphenpenalty=10000 }},
+      ar/.style={-{Stealth[length=2.2mm]}, line width=0.9pt, ink}]
+    \node[fn] (f1) {\textbf{F1 Acquire}\\[2pt] Read all channels in one burst each sample period};
+    \node[fn, right=0.42cm of f1] (f2) {\textbf{F2 Detect}\\[2pt] Remove slow drift; flag dips below $4\times$ the noise};
+    \node[fn, right=0.42cm of f2] (f3) {\textbf{F3 Log}\\[2pt] Cut a window around the spike; stamp its time};
+    \node[fn, right=0.42cm of f3, draw=amber, dashed, fill=amber!8] (f4) {\textbf{\color{amber}F4 Classify}\\[2pt] Which neuron fired? Any model plugs in here};
+    \node[fn, right=0.42cm of f4] (f5) {\textbf{F5 Transmit}\\[2pt] Pack results into Bluetooth packets};
+    \node[left=0.35cm of f1, font=\footnotesize, align=center] (in) {\textbf{Intan}\\ADC};
+    \node[right=0.35cm of f5, font=\footnotesize, align=center] (out) {\textbf{Mac}\\receiver};
+    \draw[ar] (in) -- (f1);
+    \draw[ar] (f1) -- node[above=5pt, font=\tiny] {} (f2);
+    \draw[ar] (f2) -- node[above=5pt, font=\tiny] {} (f3);
+    \draw[ar] (f3) -- node[above=5pt, font=\tiny] {} (f4);
+    \draw[ar] (f4) -- node[above=5pt, font=\tiny] {} (f5);
+    \draw[ar] (f5) -- (out);
+    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, ink] ($(f1.south west)+(0,-0.18)$) -- node[below=6pt, font=\footnotesize, align=center] {\textbf{Plumbing}\\fixed timing, knows nothing about neurons} ($(f3.south east)+(0,-0.18)$);
+    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, amber] ($(f4.south west)+(0,-0.18)$) -- node[below=6pt, font=\footnotesize, text=amber, align=center] {\textbf{Prediction}\\interchangeable} ($(f4.south east)+(0,-0.18)$);
+    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, ink] ($(f5.south west)+(0,-0.18)$) -- node[below=6pt, font=\footnotesize, align=center] {\textbf{Plumbing}\\\vphantom{g}} ($(f5.south east)+(0,-0.18)$);
+  \end{tikzpicture}}
+  \takeaway{The firmware mirrors the five functions in the specification; only F4 depends on the choice of algorithm.}
+\end{frame}
+
+\begin{frame}{Design: Firmware -- Burst Scheduling of the ADC Readout}
+  \centering
+  \begin{tikzpicture}[x=0.108cm, y=1cm]
+    % even spacing
+    \node[anchor=east, font=\footnotesize, align=right] at (-2,2.55) {\textbf{Even spacing}\\[-2pt]{\scriptsize\color{slate}bus switching all period}};
+    \draw[slate, line width=0.4pt] (0,2.2) -- (100,2.2);
+    \foreach \k in {0,...,5} { \fill[slate] (\k*16.67,2.2) rectangle (\k*16.67+1.6,2.9); }
+    % burst
+    \node[anchor=east, font=\footnotesize, align=right] at (-2,1.15) {\textbf{\color{crimson}Burst}\\[-2pt]{\scriptsize\color{slate}used in the firmware}};
+    \draw[slate, line width=0.4pt] (0,0.8) -- (100,0.8);
+    \foreach \k in {0,...,5} { \fill[crimson] (\k*2.4,0.8) rectangle (\k*2.4+1.6,1.5); }
+    \fill[crimson!10] (14.4,0.8) rectangle (100,1.5);
+    \node[font=\scriptsize, text=crimson] at (57,1.15) {bus idle: the amplifiers settle in quiet};
+    % axis
+    \draw[-{Stealth[length=2mm]}, ink, line width=0.6pt] (0,0.35) -- (100,0.35);
+    \draw[ink] (0,0.28) -- (0,0.42); \draw[ink] (100,0.28) -- (100,0.42);
+    \node[font=\scriptsize] at (50,0.05) {one sample period: 83\,$\mu$s at 12\,kS/s, six channels};
+  \end{tikzpicture}
+  \vspace{0.6em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}
+        \item Each channel is read once per sample period, one 16-bit SPI frame per channel.
+        \item A hardware timer starts every frame, so sample timing does not depend on the processor.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}
+        \item Burst: all frames back to back, 2\,$\mu$s apart, then a silent bus.
+        \item On the bench this is the difference between spikes lost in noise and spikes resolved on every channel.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Design: Hardware}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.50\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{board_3d}\\[0.1em]
+      \src{3D render of the designed board; not yet fabricated}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \renewcommand{\arraystretch}{1.25}
+      \small
+      \begin{tabular}{@{}l >{\raggedright\arraybackslash}p{0.66\linewidth}@{}}
+        \textbf{\color{crimson}Front end} & Intan RHD2164: 64 amplifiers and a 16-bit ADC \\
+        \textbf{\color{crimson}Processor} & Nordic nRF54LM20B with Bluetooth LE, on a radio module \\
+        \textbf{\color{crimson}Probe} & 71-way flat-flex connector \\
+        \textbf{\color{crimson}Power} & One LiPo cell; separate low-noise regulators for the analog and digital sides \\
+        \textbf{\color{crimson}Board} & $27 \times 29.2$\,mm, four layers \\
+      \end{tabular}
+    \end{column}
+  \end{columns}
+  \takeaway{One board on the head: electrodes in, spike identities out over Bluetooth.}
+  \note{The design must be fleshed out and as elegant as possible.}
+\end{frame}
+
+\begin{frame}{Design: Hardware -- Layout for a Microvolt Signal}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.36\textwidth}
+      \centering
+      \includegraphics[height=0.70\textheight]{board_top}
+    \end{column}
+    \begin{column}{0.60\textwidth}
+      \begin{itemize}
+        \item \textbf{Analog and digital leave opposite sides.} The 64 electrode lines enter the top of the amplifier; the SPI lines leave the bottom.
+        \item \textbf{Unbroken reference layers.} Electrodes run on the two outer layers only, so the inner ground and power layers stay whole.
+        \item \textbf{Decoupling at the pins.} Capacitors and series resistors sit 1.3\,mm from the amplifier pins they serve.
+        \item \textbf{Matched SPI.} All four lines are 12.1\,mm long, within 0.1\,mm of each other.
+        \item \textbf{Separate supplies.} The radio's current bursts stay on their own regulator and their own power area.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ Implementation
+\section{Implementation}
+
+\begin{frame}{Implementation: Three-Component Bench Prototype}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[inner sep=0, anchor=south west] (img) {\includegraphics[width=\linewidth]{bench}};
+        \begin{scope}[x={(img.south east)}, y={(img.north west)},
+            tag/.style={circle, fill=crimson, text=white, font=\footnotesize\bfseries, inner sep=1.6pt, draw=white, line width=0.6pt}]
+          \node[tag] at (0.20,0.63) {1};
+          \node[tag] at (0.60,0.47) {2};
+          \node[tag] at (0.78,0.74) {3};
+        \end{scope}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \renewcommand{\arraystretch}{1.5}
+      \small
+      \begin{tabular}{@{}c p{0.84\linewidth}@{}}
+        \tikz[baseline=-0.6ex]\node[circle, fill=crimson, text=white, font=\scriptsize\bfseries, inner sep=1.4pt]{1}; &
+          \textbf{Raw data}\newline Neural signal simulator replays extracellular recordings \\
+        \tikz[baseline=-0.6ex]\node[circle, fill=crimson, text=white, font=\scriptsize\bfseries, inner sep=1.4pt]{2}; &
+          \textbf{Analog-to-digital conversion}\newline Intan RHD2164 amplifier and ADC \\
+        \tikz[baseline=-0.6ex]\node[circle, fill=crimson, text=white, font=\scriptsize\bfseries, inner sep=1.4pt]{3}; &
+          \textbf{Processing and transmission}\newline nRF54LM20 development kits \\
+         & \textbf{Receiver and logging}\newline Laptop over Bluetooth LE \\
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================ Validation
+\section{Testing and Validation}
+
+\begin{frame}{Measurements and Verification: 1.28\,Mbps of Raw Data}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.66\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{traces_4ch}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \small
+      \textbf{\color{crimson}Reading the plot}
+      \begin{itemize}
+        \item Horizontal: time, 0 to 50\,ms.
+        \item Vertical: amplitude in $\mu$V.
+        \item One panel and colour per channel, in0 to in3.
+      \end{itemize}
+      \vspace{0.4em}
+      \textbf{\color{crimson}What it shows}
+      \begin{itemize}
+        \item The same simulated spikes arrive on four channels at once.
+        \item $4 \times 20\,\text{kS/s} \times 16\,\text{bit} = 1.28$\,Mbps.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{Always say what axes and colours represent whenever a graph is presented.}
+\end{frame}
+
+\begin{frame}{Measurements and Verification: Spike Windows on Six Channels}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.44\textwidth}
+      \centering
+      \includegraphics[height=0.74\textheight]{spike_windows_6ch}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \small
+      \textbf{\color{crimson}Reading the plot}
+      \begin{itemize}
+        \item One row per channel, in0 to in5.
+        \item Left: every detected spike window overlaid, amplitude in $\mu$V against time around the trough in ms; black is the mean.
+        \item Right: time between consecutive spikes; the simulator fires every 10.5\,ms.
+      \end{itemize}
+      \vspace{0.3em}
+      \textbf{\color{crimson}What it shows}
+      \begin{itemize}
+        \item 6 channels at 12\,kS/s, detected on the chip and sent as windows: \textbf{32\,152 events, none lost}.
+        \item 195\,kbit/s on a link that delivered only 27\,\% of the same channels as raw samples.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Measurements and Verification: Preliminary Classification Results}
+  \centering
+  \includegraphics[width=\linewidth]{classifier_result}
+  \vspace{0.1em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.31\textwidth}
+      \scriptsize\textbf{\color{crimson}Left.} Each dot is one spike in its first two principal components; colour is the unit assigned by offline sorting.
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \scriptsize\textbf{\color{crimson}Middle.} Mean waveform of each unit in $\mu$V against ms from the trough; the band is one standard deviation.
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \scriptsize\textbf{\color{crimson}Right.} Held-out spikes: unit from the sorter (rows) against the template decision (columns).
+    \end{column}
+  \end{columns}
+  \takeaway{\small Nearest-template classification agrees with the offline sorter on all 200 held-out spikes. The simulator's units differ mainly in amplitude, so this validates the pipeline, not yet the classifier.}
+  \note{Always say what axes and colours represent whenever a graph is presented. I glossed over the importance of this,
+    but it might have a role worth elaborating on according to Mark.}
+\end{frame}
+
+% ============================================================ Outlook
+\section{Outlook}
+
+\begin{frame}{Critical Unanswered Questions}
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Channel cap}
+        How many channels can be carried at high quality using thresholding?
+      \end{block}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Accuracy landscape}
+        How does prediction accuracy vary across classification algorithms?
+      \end{block}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+\begin{frame}{Next Steps}
+  \begin{enumerate}
+    \setlength{\itemsep}{0.9em}
+    \item \textbf{Exhaust channel expansion}, measurements, and analysis.
+    \item \textbf{Develop a robust system} for implementing and testing various prediction algorithms.
+    \item \textbf{Design and fabricate} a complete system.
+    \item \textbf{Test in animal models.}
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Total Projected Timeline}
+  \centering
+  \renewcommand{\arraystretch}{1.5}
+  \begin{tabular}{@{}l >{\raggedright\arraybackslash}p{0.56\linewidth} l@{}}
+    \toprule
+    \textbf{Phase} & \textbf{Work} & \textbf{Period} \\
+    \midrule
+    1 & Channel expansion, measurements, and analysis & \\
+    2 & Prediction-algorithm test system & \\
+    3 & Design and fabrication of the complete system & \\
+    4 & Tests in animal models & \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \toadd{the period for each phase.}
+\end{frame}
+
+\begin{frame}{Budget}
+  \centering
+  \renewcommand{\arraystretch}{1.5}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.56\linewidth} r r@{}}
+    \toprule
+    \textbf{Item} & \textbf{Quantity} & \textbf{Cost} \\
+    \midrule
+    nRF54LM20 development kits & & \\
+    Intan RHD2164 amplifier chips & & \\
+    Printed circuit boards and assembly & & \\
+    Battery, connectors, and passive components & & \\
+    \midrule
+    \textbf{Total} & & \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \toadd{quantities and costs.}
+\end{frame}
+
+\begin{frame}{References}
+  \small
+  \begin{thebibliography}{9}
+    \setbeamertemplate{bibliography item}[text]
+    \bibitem{jun2017} J.~J. Jun et al.
+      \newblock Fully integrated silicon probes for high-density recording of neural activity.
+      \newblock \emph{Nature} 551, 232--236 (2017).
+    \bibitem{ble} Bluetooth SIG.
+      \newblock Bluetooth Core Specification v6.3, Vol 1, Part A, Section 1.2.
+    \bibitem{intan} Intan Technologies.
+      \newblock RHD2164 digital electrophysiology interface chip, datasheet.
+  \end{thebibliography}
+  \vspace{0.8em}
+  \toadd{references for the existing-solutions slides and the Neuropixels 2.0 quad base.}
+\end{frame}
+
+{\setbeamercolor{background canvas}{bg=crimson}
+\begin{frame}[plain,noframenumbering]
+  \vfill
+  \centering
+  {\color{white}\Huge\bfseries Supplementary Material}
+  \vfill
+\end{frame}}
+
+\end{document}
